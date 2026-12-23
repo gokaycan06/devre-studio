@@ -1,10 +1,10 @@
 # Devre Studio
 
+![Devre Studio kapak görseli](Devre%20Studio%20Kapak.png)
+
 Spor ve e-spor karşılaşmalarının sonucunu yüzde olarak tahmin eden, tahminini gerçek sonuçla karşılaştıran yerel web uygulaması. Olasılıkları projenin kendi modelleri hesaplar; AIMO üzerinden erişilen Claude sonuçları Türkçe yorumlar.
 
 **Hazırlayan:** Gökay Can
-
-![Maç istatistikleri ve tahmin](gorseller/tahmin.jpg)
 
 ## Bölümler
 
@@ -38,6 +38,8 @@ AIMO yorumu için sunucuyu başlatmadan önce `AIMO_API_KEY` adlı ortam değiş
 Valorant, satranç ve Rocket League için başarı testi yapılmadı. Maç içi istatistik katsayıları LoL 10. dakika modeli dışında elle seçildi. Ayrıntılar ve kaynakça proje raporunda (`.docx`).
 
 ## Ekranlar
+
+![Maç istatistikleri ve tahmin](gorseller/tahmin.jpg)
 
 | Kadro | Ayrıntılı analiz | Basketbol |
 | --- | --- | --- |
