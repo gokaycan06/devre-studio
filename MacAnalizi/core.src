@@ -1,0 +1,51 @@
+const el=id=>document.getElementById(id);
+const labels=['Ev sahibi','Eşit','Deplasman'];
+const diff=a=>a[0]-a[1];
+const statKeys=['passes','accurate','onTarget','fouls','yellow','red','recoveries','xg','possession'];
+const vector=m=>[diff(m.shots),diff(m.goals),diff(m.corners),...statKeys.map(k=>diff(m.stats[k]))];
+const outcome=m=>1-Math.sign(diff(m.second));
+const train=football.filter(m=>m.season===3),test=football.filter(m=>m.season===106);
+const scale=vector(train[0]).map((_,i)=>Math.sqrt(train.reduce((s,m)=>s+vector(m)[i]**2,0)/train.length));
+function footballProbs(x){
+ const close=train.map(m=>({y:outcome(m),d:vector(m).reduce((s,v,i)=>s+((v-x[i])/scale[i])**2,0)})).sort((a,b)=>a.d-b.d).slice(0,15);
+ return labels.map((_,i)=>close.filter(m=>m.y===i).length/close.length);
+}
+function lolProbs(x){
+ const p=1/(1+Math.exp(-x.reduce((s,v,i)=>s+v*data.w[i]/data.scale[i],data.w[6])));
+ return [p,1-p];
+}
+const accuracy=test.filter(m=>{const p=footballProbs(vector(m));return p.indexOf(Math.max(...p))===outcome(m);}).length;
+const pct=x=>'%'+(100*x).toLocaleString('tr-TR',{maximumFractionDigits:1});
+
+const modes=[
+ ['SPOR','Futbol','Devre arası analizi','İkinci yarıda hangi takım daha çok şut çeker?'],
+ ['SPOR','Basketbol','Parkede son bölüm','Kalan hücumlarda skor hangi tarafa dönebilir?'],
+ ['OYUNLAR','League of Legends','10. dakika analizi','Erken oyun üstünlüğü galibiyete nasıl yansır?'],
+ ['OYUNLAR','Counter-Strike 2','Round analizi','Normal sürede hangi taraf öne geçer?'],
+ ['OLASILIK','Çift zar','İki zarın toplamı','İki adil zarın toplamında hangi sonuçlar daha sık gelir?'],
+ ['OYUNLAR','Valorant','Spike ve round analizi','Hücum ve savunma performansı haritayı nasıl etkiler?'],
+ ['OYUNLAR','Dota 2','Seri analizi','Kalan haritalar seriyi hangi takıma taşır?'],
+ ['OYUNLAR','Rocket League','Arena analizi','Kalan sürede şut hacmi ve bitiricilik skoru nasıl değiştirir?'],
+ ['OYUNLAR','Satranç','Mini maç analizi','Beyaz ve siyah performansı toplam maç puanına nasıl yansır?']
+];const colors=['#19775a','#d7ad45','#5286ab','#b8735b','#8782ad','#75a69d','#a28262','#717d42','#7d9fc1','#ad7690','#999eab'];
+let mode=0,match=null;
+const number=n=>n.toLocaleString('tr-TR');
+const isMatch=()=>mode===0||mode===2;
+const inputs=()=>Array.from(el('fields').querySelectorAll('input'));
+const set=(id,text)=>el(id).textContent=text;
+function pitch(){
+ const c=el('art'),g=c.getContext('2d');g.clearRect(0,0,c.width,c.height);g.strokeStyle='#99bf96';g.fillStyle='#d8f98c';g.lineWidth=1.6;
+ if(mode===0){g.strokeRect(15,10,310,125);g.strokeRect(15,40,45,65);g.strokeRect(280,40,45,65);g.beginPath();g.moveTo(170,10);g.lineTo(170,135);g.stroke();g.beginPath();g.arc(170,72,24,0,7);g.stroke();for(const [x,y] of [[48,72],[112,40],[112,105],[205,62],[268,90]]){g.beginPath();g.arc(x,y,5,0,7);g.fill();}}
+ else{for(let i=0;i<12;i++){const h=12+90*Math.sin((i+1)/14*Math.PI)**2;g.fillStyle=i%3?'#7aa88b':'#d8f98c';g.fillRect(20+i*25,125-h,12,h);}}
+}
+function ring(names,probs){
+ let start=0;const parts=probs.map((p,i)=>{const a=start;start+=p*100;return colors[i]+' '+a+'% '+start+'%';});
+ const max=Math.max(...probs),tie=probs.filter(p=>Math.abs(p-max)<1e-9).length>1;
+ el('distribution').innerHTML='<div class="dist"><div class="ring"><div class="hole"><small>EN YÜKSEK</small><b>'+pct(max)+'</b></div></div><div class="legend">'+names.map((n,i)=>'<div><i class="dot" style="background:'+colors[i]+'"></i>'+n+'<b>'+pct(probs[i])+'</b></div>').join('')+'</div></div>';
+ el('distribution').querySelector('.ring').style.background='conic-gradient('+parts.join(',')+')';
+ if(tie)el('distribution').insertAdjacentHTML('beforeend','<p>En yüksek olasılığı birden fazla sonuç paylaşıyor.</p>');
+}
+function bars(title,rows,note){
+ set('chartTitle',title);el('bars').innerHTML=rows.map(([name,p],i)=>'<div class="bar"><span>'+name+'</span><div class="track"><i class="fill" style="background:'+colors[i%colors.length]+';width:'+100*p+'%"></i></div><b>'+pct(p)+'</b></div>').join('');set('note',note);
+}
+

@@ -1,0 +1,114 @@
+const shapeSlots=[formations,['GK','RB','CB','CB','LB','RM','CM','CM','LM','ST','ST'],['GK','CB','CB','CB','RM','CM','CDM','CM','LM','ST','ST']];
+const shapes=['4-3-3','4-4-2','3-5-2'],layouts=[[1,4,3,3],[1,4,4,2],[1,3,5,2]];
+const kits=[0,0];
+const sideColors=['var(--ev)','var(--konuk)'];
+// [ad, başlangıç, üst sınır, adım, fark katsayısı]: katsayı artıysa yüksek değer o takımın lehinedir
+const statDefs=[['Gol',0,25,1,0],['Kırmızı kart',0,4,1,0],['Topa sahip olma %',50,100,1,.002],['Şut',0,60,1,.009],['İsabetli şut',0,40,1,.032],['Beklenen gol (xG)',0,10,.1,.11],['İsabetli pas',0,1200,1,.0003],['Korner',0,30,1,.009],['Top kazanma',0,150,1,.002],['Faul',0,50,1,-.003],['Sarı kart',0,11,1,-.01]];
+const freshLive=()=>({minute:0,stats:statDefs.map(d=>[d[1],d[1]])});
+let live=freshLive(),replayMinute=0;
+const crestId=name=>clubMap.get(name)?.[0][13]||{Antalyaspor:'589','Fatih Karagümrük':'6646',Kayserispor:'3205'}[name];
+function crest(name){const id=crestId(name),box=node('span');box.className='crest';if(id){const img=node('img');img.alt='';img.src='https://tmssl.akamaized.net/images/wappen/head/'+id+'.png';img.onerror=()=>{img.remove();box.textContent=name[0];};box.append(img);}else box.textContent=name[0];return box;}
+function scoreboard(names,score,red,minute){
+ const box=el('board');box.replaceChildren();
+ names.forEach((n,i)=>{const t=node('div');t.className='boardteam';const label=node('div');label.append(node('small',i?'KONUK':'EV SAHİBİ'),node('b',n));if(red[i]){const r=node('span','■ '+red[i]+' kırmızı');r.className='redcard';label.append(r);}t.append(crest(n),label);box.append(t);});
+ const mid=node('div');mid.className='boardmid';mid.append(node('strong',score.join(' – ')),node('span',minute?minute+'′':'Maç öncesi'));box.insertBefore(mid,box.lastChild);
+}
+function minutePicker(value,max,change){
+ const box=node('div');box.className='minutebox';const top=node('div'),out=node('b',value+'′');top.append(node('span','Dakika'),out);
+ const r=node('input');r.type='range';r.min=0;r.max=max;r.step=1;r.value=value;r.setAttribute('aria-label','Dakika');
+ const chips=node('div');chips.className='chips';const mark=()=>[...chips.children].forEach(c=>c.setAttribute('aria-pressed',c.dataset.m===r.value));
+ const go=()=>{out.textContent=r.value+'′';mark();change(Number(r.value));};r.oninput=go;
+ [0,15,30,45,60,76,90].filter(m=>m<=max).forEach(m=>{const b=node('button',m?m+'′':'Maç öncesi');b.type='button';b.dataset.m=m;b.onclick=()=>{r.value=m;go();};chips.append(b);});mark();box.append(top,r,chips);return box;
+}
+function statEditor(names){
+ const box=node('div');box.className='stats';const head=node('div');head.className='stathead';names.forEach((n,i)=>{const h=node('b',n);h.prepend(crest(n));head.append(h);if(!i)head.append(node('span','İstatistik'));});box.append(head);
+ statDefs.forEach(([name,,max,step],k)=>{
+  const fewer=['Kırmızı kart','Faul','Sarı kart'].includes(name),row=node('div');row.className='statrow';const pair=[0,1].map(i=>{const v=node('input');v.type='number';v.required=true;v.min=0;v.max=max;v.step=step===1?1:'any';v.value=live.stats[k][i];v.setAttribute('aria-label',names[i]+' '+name);return v;});
+  const track=node('div');track.className='split';const fills=[node('i'),node('i')];track.append(...fills);
+  const paint=()=>{const [a,b]=live.stats[k],t=a+b;fills.forEach((f,i)=>{f.style.flexGrow=t?[a,b][i]/t:.5;f.style.display=t&&![a,b][i]?'none':'';});track.classList.toggle('empty',!t);pair.forEach((v,i)=>v.classList.toggle('lead',fewer?live.stats[k][i]<live.stats[k][1-i]:live.stats[k][i]>live.stats[k][1-i]));};
+  pair.forEach((v,i)=>v.oninput=()=>{const n=v.valueAsNumber;if(!v.validity.valid||!Number.isFinite(n)){footballError(names[i]+' · '+name+': 0 ile '+max+' arasında geçerli bir değer gir.');return;}
+   live.stats[k][i]=n;if(name==='Topa sahip olma %'){live.stats[k][1-i]=Math.round((100-n)*10)/10;pair[1-i].value=live.stats[k][1-i];}paint();refreshFootball();});
+  const mid=node('div');mid.className='statmid';mid.append(node('span',name),...(fewer?[node('em','az olan iyi')]:[]),track);row.append(pair[0],mid,pair[1]);box.append(row);paint();
+ });return box;
+}
+function footballError(text){resetComment(true);set('distribution',text);['actual','bars','note','chartTitle','scenario'].forEach(id=>set(id,''));}
+function refreshFootball(){
+ const wrong=[...el('fields').querySelectorAll('input')].find(v=>!v.validity.valid);if(wrong)return footballError((wrong.getAttribute('aria-label')||'Alan')+': geçerli bir değer gir.');
+ if(!historical){const shots=live.stats[3],on=live.stats[4];for(const i of [0,1])if(on[i]>shots[i])return footballError(chosen[i]+': isabetli şut ('+on[i]+') toplam şuttan ('+shots[i]+') fazla olamaz.');}
+ matchAnalysis();
+}
+function outcomeView(names,p){
+ const box=el('distribution');box.replaceChildren();const big=node('div');big.className='outcomes';const tones=[sideColors[0],'var(--esit)',sideColors[1]],labels3=[names[0]+' kazanır','Beraberlik',names[1]+' kazanır'],top=Math.max(...p);
+ p.forEach((v,i)=>{const c=node('div');if(v===top)c.className='top';const dot=node('i');dot.style.background=tones[i];c.append(node('strong',pct(v)),dot,node('span',labels3[i]));big.append(c);});
+ const strip=node('div');strip.className='strip';p.forEach((v,i)=>{const f=node('i');f.style.flexGrow=v;f.style.background=tones[i];f.title=labels3[i]+' · '+pct(v);strip.append(f);});box.append(big,strip);
+}
+function card(title,...body){const c=node('div');c.className='card';c.append(node('h3',title),...body);return c;}
+function heatmap(names,scores){
+ const cell=new Map(scores),goals=scores.map(([s])=>s.split(' – ').map(Number)),low=[0,1].map(i=>Math.min(...goals.map(g=>g[i]))),span=[0,1,2,3,4,5],peak=scores[0][1];
+ const t=node('table');t.className='heat';const h=t.insertRow();h.append(node('th',''));span.forEach(j=>h.append(node('th',low[1]+j)));
+ span.forEach(i=>{const r=t.insertRow();r.append(node('th',low[0]+i));span.forEach(j=>{const key=(low[0]+i)+' – '+(low[1]+j),v=cell.get(key)||0,d=node('td',v>=.005?(100*v).toFixed(v>=.0995?0:1).replace('.',','):'·');d.title=names[0]+' '+key+' '+names[1]+' · '+pct(v);d.style.setProperty('--k',Math.round(100*v/peak)+'%');if(v/peak>.55)d.className='hot';r.append(d);});});
+ const cap=node('p','Satır: '+names[0]+' golü · Sütun: '+names[1]+' golü · Değerler yüzde');return [t,cap];
+}
+function profileBars(names){
+ const box=node('div');box.className='profile';const key=node('div');key.className='key';names.forEach((n,i)=>{const s=node('span',n),d=node('i');d.style.background=sideColors[i];s.prepend(d);key.append(s);});box.append(key);
+ ['Hız','Şut','Pas','Dripling','Defans','Fizik'].forEach((label,j)=>{const row=node('div');row.append(node('span',label));const bars2=node('div');[0,1].forEach(i=>{const v=meanStat(squads[i],6+j),line=node('div'),b=node('i');b.style.width=(v||0)*.86+'%';b.style.background=sideColors[i];line.title=names[i]+' · '+label+' '+(v?.toFixed(1)??'—');line.append(b,node('em',v?.toFixed(1)??'—'));bars2.append(line);});row.append(bars2);box.append(row);});return box;
+}
+const translated={'Fenerbahce':'Fenerbahçe','Besiktas':'Beşiktaş','Goztepe':'Göztepe','Kasimpasa':'Kasımpaşa','Genclerbirligi':'Gençlerbirliği','Istanbul Basaksehir':'Başakşehir','Gaziantep FK':'Gaziantep','Caykur Rizespor':'Çaykur Rizespor','Eyupspor':'Eyüpspor'};
+seasonRows.forEach(m=>m.names=m.names.map(n=>translated[n]||n));
+let historical=false,fixture=seasonRows.find(m=>m.names.join('/')==='Beşiktaş/Galatasaray')||seasonRows[0],footballContext='',reportData={},squads=[];
+function meanStat(x,i){const v=x.map(p=>p[i]).filter(Number.isFinite);return v.length?v.reduce((a,b)=>a+b,0)/v.length:null;}
+function showPlayers(box,team,i){
+ const squad=clubMap.get(team),xi=eleven(team,shapeSlots[kits[i]]);squads[i]=xi;ratings[i]=meanStat(xi,5);
+ box.append(picker(shapes,shapes[kits[i]],v=>{kits[i]=shapes.indexOf(v);footballScreen();}));const field=node('div');field.className='pitchboard';let index=0;
+ for(const count of layouts[kits[i]]){const line=node('div');line.className='pitchline';for(let n=0;n<count;n++){const p=xi[index++];if(!p)continue;const player=node('div');player.className='token';player.title=p[2]+' · '+p[3];player.append(node('b',p[5]??'—'));if(p[12]){const img=node('img');img.alt='';img.loading='lazy';img.src=p[12];img.onerror=()=>{if(p[15]&&img.src!==p[15])img.src=p[15];else img.remove();};player.append(img);}player.append(node('span',p[2]));line.append(player);}field.append(line);}box.append(field,node('strong','İlk 11 GEN · '+(ratings[i]?.toFixed(1)??'—')+' · '+xi.filter(p=>p[5]!=null).length+'/11 eşleşme'));
+ const d=node('details');d.append(node('summary','Tüm kadro · '+squad.length));const list=table(['Oyuncu','Poz','GEN','Hız','Şut','Pas','Drip.','Def.','Fiz.'],squad.map(p=>[p[2],p[3],...p.slice(5,12).map(v=>v??'—')]));
+ squad.forEach((p,j)=>{if(!p[12])return;const img=node('img');img.className='mini';img.loading='lazy';img.alt='';img.src=p[12];img.onerror=()=>{if(p[15]&&img.src!==p[15])img.src=p[15];else img.remove();};list.querySelector('table').rows[j+1].cells[0].prepend(img);});d.append(list);box.append(d);const link=node("a","Transfermarkt kadrosunu aç ↗");link.href="https://www.transfermarkt.com/club/kader/verein/"+squad[0][13]+"/saison_id/2026";link.target="_blank";link.rel="noreferrer";box.append(link);
+}
+function formRows(team,prior){return prior.filter(m=>m.names.includes(team)).map(m=>{const i=m.names.indexOf(team),gf=m.score[i],ga=m.score[1-i];return {date:m.date,opp:m.names[1-i],gf,ga,pts:gf>ga?3:gf===ga?1:0,home:i===0};});}
+function footballScreen(){
+ mode=0;match=null;document.querySelectorAll('nav button').forEach(b=>b.setAttribute('aria-pressed',b.dataset.mode==='0'));set('crumb','Futbol');set('category','FUTBOL  /  MAÇ MERKEZİ');set('title',historical?'Sezon arşivi':'Maç laboratuvarı');set('subtitle',historical?'2025–26 Süper Lig · Sonucu açmadan maç analizi':'EA SPORTS FC 27 · Kadro, form ve maç senaryosu');pitch();
+ const box=el('archiveBox');box.replaceChildren();const tabs=node('div');tabs.className='switch';['Güncel kadrolar','Süper Lig 2025–26'].forEach((s,i)=>{const b=node('button',s);b.className=(Boolean(i)===historical?'primary':'');b.onclick=()=>{historical=Boolean(i);footballScreen();};tabs.append(b);});box.append(tabs);
+ if(historical){const game=picker(seasonRows.map(m=>m.date+' · '+m.names.join(' — ')),fixture.date+' · '+fixture.names.join(' — '),v=>{fixture=seasonRows.find(m=>m.date+' · '+m.names.join(' — ')===v);replayMinute=0;footballScreen();});box.append(node('h2','Maçı seç'),game,node('p','306 maç · Form ve takım güçleri yalnızca seçilen tarihten önceki lig maçlarından hesaplanır.'));const d=node('details');d.append(node('summary','Maç günü ilk 11’leri'),table(fixture.names,Array.from({length:11},(_,j)=>[0,1].map(i=>fixture.lineup?.[i]?.[j]||'—'))));box.append(d);}
+ else{box.append(node('small','TRANSFERMARKT · 2026/27 A TAKIMLARI  /  GEN: EA FC 27 · Eşleşmeyen değer: —'));const cols=node('div');cols.className='teamcols';box.append(cols);chosen.forEach((team,i)=>{const col=node('div');col.className='squad';cols.append(col);const league=clubMap.get(team)[0][0],teams=l=>[...clubMap.keys()].filter(t=>clubMap.get(t)[0][0]===l).sort();function change(t){if(t===chosen[1-i])chosen[1-i]=team;chosen[i]=t;live=freshLive();footballScreen();}col.append(node('small',i?'DEPLASMAN':'EV SAHİBİ'),node('br'),picker([...new Set(archive.fc.map(p=>p[0]))],league,l=>change(teams(l)[0])),picker(teams(league),team,change));showPlayers(col,team,i);});}
+ el('kpis').innerHTML=(historical?[['Sezon','2025–26'],['Karşılaşma','306'],['Kulüp','18']]:[['Sürüm','FC 27'],['Kulüp',clubMap.size],['Oyuncu',number(archive.fc.length)]]).map(([n,v])=>'<div><small>'+n+'</small><strong>'+v+'</strong></div>').join('');
+ set('formTitle',historical?'Maçı hangi dakikada durduralım?':'Maç istatistikleri');set('hint',historical?'Dakikayı seç. O ana kadar kaydedilen goller ve kırmızı kartlar otomatik alınır.':'Her takımın kendi değerini gir; tahmin anında güncellenir. Renkli kutu o istatistikte iyi olan tarafı gösterir.');set('distTitle','Maç sonucu tahmini');el('sample').hidden=true;el('fields').replaceChildren();
+ if(historical){replayMinute=fixture.timeline?replayMinute:0;el('fields').append(minutePicker(replayMinute,fixture.timeline?90:0,v=>{replayMinute=v;refreshFootball();}));}
+ else{const reset=node('button','Sıfırla ↺');reset.type='button';reset.onclick=()=>{live=freshLive();footballScreen();};const warn=node('p','Maç öncesi seçili: aşağıdaki istatistikler 1. dakikadan itibaren hesaba katılır.');warn.id='prewarn';warn.hidden=live.minute>0;el('fields').append(minutePicker(live.minute,90,v=>{live.minute=v;warn.hidden=v>0;refreshFootball();}),warn,statEditor(chosen),reset);}
+ set('submit','Tahmini hesapla →');set('scenario','');const src=el('source');src.hidden=false;src.href=historical?'https://www.espn.com/soccer/scoreboard/_/league/tur.1':'https://github.com/anish0714/fc27-collection';src.textContent=historical?'Kaynak · ESPN Süper Lig':'Kaynak · EA FC 27 kart kesiti';refreshFootball();
+}
+function matchAnalysis(){
+ resetComment(false);el('actual').replaceChildren();const names=historical?fixture.names:chosen,prior=historical?seasonRows.filter(m=>m.date<fixture.date):seasonRows;
+ const all=names.map(n=>formRows(n,prior)),five=all.map(a=>a.slice(-5)),wins=five.map(a=>a.filter(r=>r.pts===3).length);
+ const minute=historical?replayMinute:live.minute,score=[0,0],red=[0,0];
+ if(historical){for(const [min,type,side,clock] of fixture.timeline||[]){if(min<minute||min===minute&&!clock.includes('+'))(type==='G'?score:red)[side]++;}}
+ else if(minute>0){score.splice(0,2,...live.stats[0]);red.splice(0,2,...live.stats[1]);}
+ const avg=(a,k,base)=>(a.reduce((s,r)=>s+r[k],0)+4*base)/(a.length+4);
+ const rates=all.map((a,i)=>{const base=i?1.16:1.4;return (avg(a.filter(r=>r.home===(i===0)),'gf',base)+avg(all[1-i].filter(r=>r.home!==(i===0)),'ga',base))/2;});
+ const continuity=names.map((team,i)=>{if(!historical)return null;const previous=prior.filter(m=>m.names.includes(team)).at(-1);if(!previous)return null;const old=previous.lineup?.[previous.names.indexOf(team)]||[];return fixture.lineup[i].filter(n=>old.includes(n)).length;});
+ const gen=historical?0:ratings.every(Boolean)?ratings[0]-ratings[1]:0;
+ const pressure=!historical&&minute>0?Math.max(-.5,Math.min(.5,statDefs.reduce((sum,d,k)=>sum+d[4]*(live.stats[k][0]-live.stats[k][1]),0))):0;
+ const lambdas=rates.map((r,i)=>Math.min(7,r*(1+.05*wins[i])*Math.exp((i?-1:1)*(gen*.022+(red[1]-red[0])*.25+pressure+(continuity.every(Number.isInteger)?(continuity[0]-continuity[1])*.008:0)))*(90-minute)/90));
+ const mass=mu=>{const a=[Math.exp(-mu)];for(let k=1;k<=25;k++)a.push(a[k-1]*mu/k);return a;},p=[0,0,0],scores=[];
+ mass(lambdas[0]).forEach((a,h)=>mass(lambdas[1]).forEach((b,v)=>{const home=h+score[0],away=v+score[1];scores.push([home+' – '+away,a*b]);p[1-Math.sign(home-away)]+=a*b;}));scores.sort((a,b)=>b[1]-a[1]);outcomeView(names,p);scoreboard(names,score,red,minute);
+ if(!historical&&minute>0){const e=node('p',Math.abs(pressure)<.005?'Saha istatistikleri dengede.':'Saha istatistikleri '+names[pressure>0?0:1]+' lehine: gol hızı '+pct(Math.exp(Math.abs(pressure))-1)+' artıyor.');e.className='edge';el('distribution').append(e);}
+ set('chartTitle','Maçın ayrıntılı analizi');set('note','Poisson senaryosu · Her son-beş galibiyeti takımın beklenen gol hızına %5 ekler. İstatistik katsayıları model varsayımıdır. 90 dakika esas alınır; uzatma süresi modellenmez.');
+ const summary=names.map((n,i)=>[n,all[i].length,five[i].map(r=>r.pts===3?'G':r.pts===1?'B':'M').join(' · ')||'—',wins[i],Math.round(rates[i]*100)/100,+lambdas[i].toFixed(2)]);
+ const sum=f=>scores.reduce((t,[s,v])=>{const [h,a]=s.split(' – ').map(Number);return t+(f(h,a)?v:0);},0),over=sum((h,a)=>h+a>=3),both=sum((h,a)=>h>0&&a>0);
+ const panel=el('bars');panel.replaceChildren();const tiles=node('div');tiles.className='tiles';[['En olası skor',scores[0][0],pct(scores[0][1])],['Toplam 3+ gol',pct(over),'maç sonunda'],['İki takım da gol atar',pct(both),'maç sonunda'],['Kalan beklenen gol',lambdas.map(v=>v.toFixed(2).replace('.',',')).join(' – '),names.join(' – ')]].forEach(([a,b,c])=>{const t=node('div');t.append(node('small',a),node('strong',b),node('span',c));tiles.append(t);});
+ const rowsBox=node('div');rowsBox.className='cards';panel.append(tiles,rowsBox);
+ const top=node('div');scores.slice(0,5).forEach(([s,v])=>{const r=node('div');r.className='bar';const t=node('div'),f=node('i');t.className='track';f.className='fill';f.style.cssText='background:var(--tek);width:'+100*v/scores[0][1]+'%';t.append(f);r.append(node('span',s),t,node('b',pct(v)));top.append(r);});
+ rowsBox.append(card('Skor ihtimalleri haritası',...heatmap(names,scores)),card('En olası beş skor',top));
+ const trends=node('div');trends.className='trendpair';names.forEach((team,i)=>{const c=node('div');c.append(node('small',team));const graph=node('div');graph.className='formdots';if(!five[i].length)graph.append(node('p','Arşivde maç yok'));five[i].forEach(r=>{const d=node('span',r.pts===3?'G':r.pts===1?'B':'M');d.className='f'+r.pts;d.title=r.date+' · '+r.opp+' · '+r.gf+'–'+r.ga;graph.append(d);});c.append(graph);trends.append(c);});
+ rowsBox.append(card('Son beş maç formu',trends,table(['Takım','Maç','Galibiyet','Baz gol / maç','Kalan bekl. gol'],summary.map(r=>[r[0],r[1],r[3],r[4],r[5]]))));
+ rowsBox.append(historical?card('İlk 11 sürekliliği',table(['Takım','Önceki maçtan korunan ilk 11'],names.map((n,i)=>[n,continuity[i]??'Önceki maç yok']))):card('İlk 11 özellik profili',profileBars(names)));
+ const logs=five.map(a=>a.map(r=>[r.date,r.opp,r.gf+'–'+r.ga,r.home?'Ev':'Dep.',r.pts]));names.forEach((n,i)=>rowsBox.append(card(n+' · son beş lig maçı',logs[i].length?table(['Tarih','Rakip','Skor','Saha','Puan'],logs[i]):node('p','Bu arşivde önceki maç yok; başlangıç ortalaması kullanıldı.'))));
+ const h2h=prior.filter(m=>names.every(n=>m.names.includes(n))).slice(-5).map(m=>[m.date,m.names[0],m.score.join('–'),m.names[1]]);const past=card('Önceki karşılaşmalar',h2h.length?table(['Tarih','Ev','Skor','Dep.'],h2h):node('p','Seçili arşivde önceki karşılaşma yok.'));past.classList.add('wide');rowsBox.append(past);
+ set('scenario','');
+ reportData={takımlar:names,dakika:minute,skor:score,kırmızı:red,girdiler:historical?'Arşiv zaman akışı':minute>0?Object.fromEntries(statDefs.map((d,k)=>[d[0],{ev:live.stats[k][0],konuk:live.stats[k][1]}])):'Maç öncesi, saha istatistiği yok',olasılıklar:p.map(pct),olasıSkor:scores.slice(0,5).map(([s,v])=>[s,pct(v)]),üçVeÜstüGol:pct(over),ikiTakımDaGolAtar:pct(both),süreklilik:continuity,özellikProfili:historical?null:squads.map(x=>Array.from({length:6},(_,j)=>+meanStat(x,6+j)?.toFixed(1))),göstergeler:summary,sonBeş:logs,ikili:h2h,ilk11:historical?fixture.lineup:squads.map(x=>x.map(p=>[p[2],p[5]])),GEN:historical?'Tarihsel GEN yok':ratings.map(v=>+v?.toFixed(1)),form:'Galibiyet başına gol hızına %5. Lig arşivi 2025/26.',kesit:historical?fixture.date:'Transfermarkt 2026/27; GEN: EA FC 27 (26.09.2026)',yöntem:'90 dakika Poisson senaryosu'};
+ footballContext='Yalnızca verilen anlık raporu kullan. Maçın nihai sonucunu hatırlamaya veya aktarmaya çalışma. Tüm maç raporunu Türkçe özetle. En olası sonuç, belirsizlik ve formu sayılarla açıkla. '+JSON.stringify(reportData);
+ if(historical){const b=node('button','Tahmini gerçek sonuçla karşılaştır');b.onclick=()=>{const predicted=p.indexOf(Math.max(...p)),actual=1-Math.sign(fixture.score[0]-fixture.score[1]);set('actual','Maç sonu '+fixture.score.join(' – ')+' · '+(predicted===actual?'Sonuç sınıfı doğru':'Sonuç sınıfı farklı')+' · Gerçek sonuca verilen olasılık '+pct(p[actual]));};el('actual').append(b);}
+}
+
+
+
+

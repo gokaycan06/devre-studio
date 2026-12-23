@@ -1,0 +1,19 @@
+# Gizli bilgiler
+.env
+.env.*
+*.key
+
+# Yedekler ve indirme önbellekleri
+MacAnalizi/yedek/
+MacAnalizi/app.onceki.js
+MacAnalizi/tm-cache.json
+MacAnalizi/tm-progress.json
+
+# Bu projeye ait değil
+CizBakalim/
+
+# Sistem dosyaları
+node_modules/
+~$*
+desktop.ini
+Thumbs.db

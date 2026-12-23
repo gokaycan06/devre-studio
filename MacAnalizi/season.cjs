@@ -1,0 +1,5 @@
+const fs=require('fs');
+async function schedule(id){const r=await fetch('https://site.api.espn.com/apis/site/v2/sports/soccer/tur.1/teams/'+id+'/schedule?season=2025');if(!r.ok)throw Error(r.status);return (await r.json()).events;}
+(async()=>{const sample=await schedule(432),ids=[...new Set(sample.flatMap(e=>e.competitions[0].competitors.map(t=>t.id)))],events=new Map();for(let i=0;i<ids.length;i+=4){for(const e of (await Promise.all(ids.slice(i,i+4).map(schedule))).flat()){if(e.competitions[0].status.type.completed)events.set(e.id,e);}}
+const rows=[...events.values()].map(e=>{const teams=['home','away'].map(s=>e.competitions[0].competitors.find(t=>t.homeAway===s));return {id:e.id,date:e.date.slice(0,10),names:teams.map(t=>t.team.displayName),score:teams.map(t=>Number(t.score.value??t.score))};}).sort((a,b)=>a.date.localeCompare(b.date));
+if(rows.length!==306||rows.some(r=>!r.score.every(Number.isInteger)))throw Error('Eksik skor '+rows.length);fs.writeFileSync(__dirname+'/superlig.json',JSON.stringify(rows));console.log(rows.length,[...new Set(rows.flatMap(r=>r.names))]);})().catch(e=>{console.error(e);process.exitCode=1});

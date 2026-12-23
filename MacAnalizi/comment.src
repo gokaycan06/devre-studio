@@ -1,0 +1,15 @@
+let version=0;
+function resetComment(disabled){version++;el('comment').disabled=disabled;set('commentary','');}
+el('comment').onclick=async()=>{
+ const current=version;el('comment').disabled=true;set('commentary','AIMO yorum hazırlıyor…');
+ const context=[modes[mode][3],el('hint').textContent,...inputs().map(i=>i.parentElement.textContent+' = '+i.value),...['scenario','distTitle','distribution','chartTitle','bars','note','kpis'].map(id=>el(id).innerText)].join('\n');
+ try{
+ const response=await fetch('/api/comment',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({context})});
+ const answer=await response.json();
+ if(current===version)set('commentary',(answer.text||answer.error).replaceAll('**',''));
+ }catch{if(current===version)set('commentary','Sunucuya erişilemedi.');}
+ finally{if(current===version)el('comment').disabled=false;}
+};
+select(0);
+
+
